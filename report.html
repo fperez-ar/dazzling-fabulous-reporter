@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>NEBULOUS: Fleet Command — Battle Reports</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0e14;
+    --bg2: #111823;
+    --bg3: #1a2535;
+    --accent: #00d4ff;
+    --accent2: #ff6b35;
+    --accent3: #39ff14;
+    --danger: #ff3131;
+    --warn: #ffb800;
+    --muted: #4a5a6a;
+    --text: #c8d8e8;
+    --text2: #7a9ab8;
+    --border: #1e3050;
+    --teamA: #3a90e8;
+    --teamB: #e86040;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', monospace; font-size: 13px; }
+
+  header { background: var(--bg2); border-bottom: 1px solid var(--accent); padding: 12px 24px; display: flex; align-items: center; gap: 16px; }
+  header h1 { font-size: 18px; color: var(--accent); letter-spacing: 2px; text-transform: uppercase; }
+  header .sub { color: var(--text2); font-size: 11px; }
+  #loadStatus { margin-left: auto; color: var(--warn); font-size: 11px; }
+
+  /* FILE PICKER */
+  #file-picker-zone { border: 2px dashed var(--border); border-radius: 6px; padding: 40px 24px; text-align: center; cursor: pointer; transition: border-color .2s, background .2s; margin-bottom: 0; }
+  #file-picker-zone:hover, #file-picker-zone.drag-over { border-color: var(--accent); background: rgba(0,212,255,0.05); }
+  #file-picker-zone h2 { color: var(--accent); font-size: 16px; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 8px; }
+  #file-picker-zone p { color: var(--text2); font-size: 12px; margin-bottom: 16px; }
+  #file-input { display: none; }
+  .pick-btn { display: inline-block; background: var(--accent); color: var(--bg); padding: 8px 24px; border-radius: 3px; font-size: 12px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase; cursor: pointer; border: none; transition: opacity .2s; }
+  .pick-btn:hover { opacity: 0.85; }
+  .pick-btn.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); margin-left: 8px; }
+  #file-list { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .file-chip { background: var(--bg3); border: 1px solid var(--border); border-radius: 3px; padding: 3px 10px; font-size: 10px; color: var(--text2); display: flex; align-items: center; gap: 6px; }
+  .file-chip .chip-ok { color: var(--accent3); }
+  .file-chip .chip-err { color: var(--danger); }
+  .file-chip .chip-rm { cursor: pointer; color: var(--muted); font-size: 12px; line-height: 1; }
+  .file-chip .chip-rm:hover { color: var(--danger); }
+
+  nav { background: var(--bg2); border-bottom: 1px solid var(--border); display: flex; gap: 2px; padding: 0 16px; }
+  nav button { background: none; border: none; color: var(--text2); padding: 10px 20px; cursor: pointer; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; border-bottom: 2px solid transparent; transition: all .2s; }
+  nav button:hover { color: var(--text); }
+  nav button.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  main { padding: 20px; max-width: 1600px; margin: 0 auto; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+
+  .card { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; padding: 16px; }
+  .card h3 { color: var(--accent); font-size: 10px; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+  .stat-val { font-size: 28px; font-weight: bold; color: var(--text); }
+  .stat-label { font-size: 10px; color: var(--text2); margin-top: 2px; letter-spacing: 1px; text-transform: uppercase; }
+  .stat-sub { font-size: 11px; color: var(--text2); margin-top: 4px; }
+
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { background: var(--bg3); color: var(--accent); text-align: left; padding: 8px 10px; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; white-space: nowrap; }
+  th:hover { color: var(--text); }
+  th.sort-asc::after { content: ' ↑'; }
+  th.sort-desc::after { content: ' ↓'; }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--border); color: var(--text); vertical-align: middle; }
+  tr:hover td { background: rgba(0,212,255,0.04); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 2px; font-size: 10px; font-weight: bold; letter-spacing: 1px; }
+  .badge-ok { background: rgba(57,255,20,0.15); color: var(--accent3); border: 1px solid rgba(57,255,20,0.3); }
+  .badge-dead { background: rgba(255,49,49,0.15); color: var(--danger); border: 1px solid rgba(255,49,49,0.3); }
+  .badge-defanged { background: rgba(255,184,0,0.15); color: var(--warn); border: 1px solid rgba(255,184,0,0.3); }
+  .badge-win { background: rgba(0,212,255,0.15); color: var(--accent); border: 1px solid rgba(0,212,255,0.3); }
+  .badge-sp { background: rgba(57,255,20,0.1); color: var(--accent3); }
+  .badge-mp { background: rgba(0,212,255,0.1); color: var(--accent); }
+
+  .hbar { height: 6px; background: var(--bg3); border-radius: 3px; overflow: hidden; width: 80px; display: inline-block; vertical-align: middle; }
+  .hbar-fill { height: 100%; border-radius: 3px; }
+
+  .chart-box { position: relative; height: 220px; }
+  .chart-box-lg { position: relative; height: 320px; }
+  .chart-box-sm { position: relative; height: 160px; }
+
+  .report-item { background: var(--bg2); border: 1px solid var(--border); border-radius: 4px; margin-bottom: 8px; overflow: hidden; }
+  .report-header { padding: 12px 16px; cursor: pointer; display: flex; align-items: center; gap: 12px; transition: background .15s; }
+  .report-header:hover { background: var(--bg3); }
+  .report-header .rdate { color: var(--accent); font-size: 12px; font-weight: bold; min-width: 180px; }
+  .report-header .rwinner { margin-left: auto; }
+  .report-header .toggle { color: var(--muted); transition: transform .2s; }
+  .report-header.open .toggle { transform: rotate(90deg); }
+  .report-body { display: none; padding: 16px; border-top: 1px solid var(--border); }
+  .report-body.open { display: block; }
+
+  .filter-row { display: flex; gap: 12px; margin-bottom: 16px; align-items: center; flex-wrap: wrap; }
+  .filter-row label { color: var(--text2); font-size: 11px; margin-right: 4px; }
+  select, input[type=text] { background: var(--bg3); color: var(--text); border: 1px solid var(--border); padding: 5px 10px; border-radius: 3px; font-size: 12px; }
+  select:focus, input:focus { outline: 1px solid var(--accent); }
+
+  .heatmap-wrap { overflow-x: auto; }
+  .heatmap-table td { text-align: center; padding: 6px 8px; font-size: 11px; min-width: 70px; }
+  .heatmap-table th { text-align: center; min-width: 70px; }
+  .heatmap-table .row-head { text-align: left; color: var(--text); font-weight: bold; min-width: 160px; }
+
+  #loading { display: flex; align-items: center; justify-content: center; height: 200px; color: var(--text2); font-size: 14px; letter-spacing: 2px; }
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--muted); border-top-color: var(--accent); border-radius: 50%; animation: spin .6s linear infinite; margin-right: 10px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .section-title { color: var(--accent); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 12px; margin-top: 20px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .text-right { text-align: right; }
+  .text-center { text-align: center; }
+  .text-accent { color: var(--accent); }
+  .text-danger { color: var(--danger); }
+  .text-warn { color: var(--warn); }
+  .text-ok { color: var(--accent3); }
+  .text-muted { color: var(--text2); }
+  .mt8 { margin-top: 8px; }
+  .mt16 { margin-top: 16px; }
+  .empty { color: var(--muted); font-style: italic; font-size: 12px; }
+  .no-data { text-align: center; padding: 40px; color: var(--muted); }
+  .team-a { color: var(--teamA); }
+  .team-b { color: var(--teamB); }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>⚓ NEBULOUS: Fleet Command</h1>
+    <div class="sub">After Action Report Analysis Dashboard</div>
+  </div>
+  <div id="loadStatus" style="margin-left:auto;color:var(--text2);font-size:11px">No reports loaded</div>
+  <button class="pick-btn secondary" onclick="document.getElementById('file-input').click()" style="margin-left:8px">+ Load Reports</button>
+  <input type="file" id="file-input" accept=".xml" multiple>
+</header>
+
+<nav>
+  <button class="active" data-tab="dashboard">Dashboard</button>
+  <button data-tab="reports">Reports</button>
+  <button data-tab="ships">Ships</button>
+  <button data-tab="weapons">Weapons</button>
+  <button data-tab="cross">Cross-Analysis</button>
+</nav>
+
+<main>
+  <div id="loading">
+    <div id="file-picker-zone" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="handleDrop(event)" onclick="document.getElementById('file-input').click()">
+      <h2>⚓ Load Battle Reports</h2>
+      <p>Select one or more Skirmish Report XML files — or drag &amp; drop them here</p>
+      <button class="pick-btn" onclick="event.stopPropagation();document.getElementById('file-input').click()">Select Files</button>
+      <div id="file-list"></div>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="tab-dashboard">
+    <div class="grid-4" id="kpi-row"></div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Team Distribution by Hull Type</h3>
+        <div class="chart-box"><canvas id="chart-winrate"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>Ship Survivability by Hull</h3>
+        <div class="chart-box"><canvas id="chart-survival"></canvas></div>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Average Damage Dealt vs Received by Hull</h3>
+        <div class="chart-box-lg"><canvas id="chart-dmg-hull"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>Top Weapon Damage Output</h3>
+        <div class="chart-box-lg"><canvas id="chart-wpn-dmg"></canvas></div>
+      </div>
+    </div>
+    <div class="grid-3">
+      <div class="card">
+        <h3>Sensor Efficiency Distribution</h3>
+        <div class="chart-box-sm"><canvas id="chart-sensor-eff"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>Engineering Efficiency Distribution</h3>
+        <div class="chart-box-sm"><canvas id="chart-eng-eff"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>Elimination Breakdown</h3>
+        <div class="chart-box-sm"><canvas id="chart-elim"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="tab-reports">
+    <div class="filter-row">
+      <span><label>Mode:</label>
+        <select id="filter-mode">
+          <option value="">All</option>
+          <option value="SP">SP</option>
+          <option value="MP">MP</option>
+        </select>
+      </span>
+      <span><label>Winner:</label>
+        <select id="filter-winner">
+          <option value="">All</option>
+          <option value="TeamA">Team A</option>
+          <option value="TeamB">Team B</option>
+        </select>
+      </span>
+    </div>
+    <div id="reports-list"></div>
+  </div>
+
+  <div class="tab-panel" id="tab-ships">
+    <div class="filter-row">
+      <span><label>Hull:</label>
+        <select id="filter-hull">
+          <option value="">All Hulls</option>
+        </select>
+      </span>
+      <span><label>Status:</label>
+        <select id="filter-status">
+          <option value="">All</option>
+          <option value="survived">Survived</option>
+          <option value="eliminated">Eliminated</option>
+          <option value="defanged">Defanged</option>
+        </select>
+      </span>
+    </div>
+    <div class="card">
+      <h3>Ship Performance Across All Battles</h3>
+      <div class="tbl-wrap" id="ships-table-wrap"></div>
+    </div>
+    <div class="grid-2 mt16">
+      <div class="card">
+        <h3>Avg Condition by Hull Type</h3>
+        <div class="chart-box"><canvas id="chart-hull-condition"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>Crew Loss by Hull Type</h3>
+        <div class="chart-box"><canvas id="chart-crew-loss"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="tab-weapons">
+    <div class="filter-row">
+      <span><label>Category:</label>
+        <select id="filter-wpn-cat">
+          <option value="">All</option>
+          <option value="antiship">Anti-Ship Guns</option>
+          <option value="missile">Strike Missiles</option>
+          <option value="defense">Defensive</option>
+        </select>
+      </span>
+    </div>
+    <div class="card">
+      <h3>Weapon Statistics Across All Battles</h3>
+      <div class="tbl-wrap" id="weapons-table-wrap"></div>
+    </div>
+    <div class="grid-2 mt16">
+      <div class="card">
+        <h3>Accuracy (Hit Rate) by Weapon</h3>
+        <div class="chart-box-lg"><canvas id="chart-wpn-acc"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>Total Damage by Weapon</h3>
+        <div class="chart-box-lg"><canvas id="chart-wpn-total-dmg"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="tab-panel" id="tab-cross">
+    <p class="text-muted mt8" style="font-size:11px;margin-bottom:16px;">Heatmap rows = hull type, columns = weapon. Color intensity = damage/usage. Hover cells for detail.</p>
+    <div class="card">
+      <h3>Hull × Anti-Ship Weapon — Avg Damage Dealt (color = total dmg scale)</h3>
+      <div class="heatmap-wrap" id="cross-antiship"></div>
+    </div>
+    <div class="card mt16">
+      <h3>Hull × Strike Missile — Expended & Kills</h3>
+      <div class="heatmap-wrap" id="cross-missiles"></div>
+    </div>
+    <div class="card mt16">
+      <h3>Hull Survivability Summary</h3>
+      <div class="tbl-wrap" id="cross-survival"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+// Files loaded via browser File API — keyed by name to deduplicate
+const loadedFiles = new Map(); // filename -> File object
+
+// ─── FILE PICKER ──────────────────────────────────────────────────────────────
+function readFileAsText(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = e => resolve(e.target.result);
+    r.onerror = reject;
+    r.readAsText(file);
+  });
+}
+
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('file-picker-zone').classList.remove('drag-over');
+  const files = [...e.dataTransfer.files].filter(f => f.name.endsWith('.xml'));
+  addFiles(files);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('file-input').addEventListener('change', e => {
+    addFiles([...e.target.files]);
+    e.target.value = ''; // reset so same file can be re-added after removal
+  });
+});
+
+function addFiles(files) {
+  for (const f of files) loadedFiles.set(f.name, f);
+  renderFileChips();
+  if (loadedFiles.size > 0) processFiles();
+}
+
+function removeFile(name) {
+  loadedFiles.delete(name);
+  renderFileChips();
+  if (loadedFiles.size > 0) processFiles();
+  else resetDashboard();
+}
+
+function renderFileChips() {
+  const el = document.getElementById('file-list');
+  if (!el) return;
+  el.innerHTML = [...loadedFiles.keys()].sort().map(name => `
+    <div class="file-chip">
+      <span class="chip-ok">✓</span>
+      <span>${name.replace(/Skirmish Report - [SM]P - /, '').replace('.xml', '')}</span>
+      <span class="chip-rm" onclick="event.stopPropagation();removeFile(${JSON.stringify(name)})">✕</span>
+    </div>`).join('');
+}
+
+async function processFiles() {
+  document.getElementById('loadStatus').textContent = 'Parsing…';
+  const results = [];
+  for (const [name, file] of loadedFiles) {
+    try {
+      const text = await readFileAsText(file);
+      results.push(parseReport(text, name));
+    } catch (e) { console.warn('Parse error:', name, e); }
+  }
+  allReports = results;
+  allShips = allReports.flatMap(r => r.ships.map(s => ({...s, reportDate:r.date, reportMode:r.mode, reportWinner:r.winningTeam})));
+  document.getElementById('loadStatus').textContent = `${allReports.length} reports · ${allShips.length} ships`;
+  buildDashboard();
+}
+
+function resetDashboard() {
+  allReports = []; allShips = [];
+  document.getElementById('loadStatus').textContent = 'No reports loaded';
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('loading').style.display = '';
+}
+
+function buildDashboard() {
+  document.getElementById('loading').style.display = 'none';
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab-dashboard').classList.add('active');
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  document.querySelector('[data-tab="dashboard"]').classList.add('active');
+
+  // Destroy existing charts before re-rendering
+  Object.values(Chart.instances).forEach(c => c.destroy());
+
+  renderKPIs();
+  renderDashboardCharts();
+
+  // Repopulate hull filter
+  const sel = document.getElementById('filter-hull');
+  sel.innerHTML = '<option value="">All Hulls</option>';
+  [...new Set(allShips.map(s => s.hullName))].sort().forEach(h => {
+    const o = document.createElement('option'); o.value = h; o.textContent = h; sel.appendChild(o);
+  });
+}
+
+function g(el, tag) { const n = el.querySelector(tag); return n ? n.textContent.trim() : ''; }
+function gn(el, tag) { return parseFloat(g(el, tag)) || 0; }
+
+function parseWeapon(w) {
+  return {
+    name: g(w, 'Name'), groupName: g(w, 'GroupName'), key: g(w, 'WeaponKey'),
+    maxDmgPerShot: gn(w, 'MaxDamagePerShot'), totalDamage: gn(w, 'TotalDamageDone'),
+    shotsFired: gn(w, 'ShotsFired'), hitCount: gn(w, 'HitCount'),
+    roundsCarried: gn(w, 'RoundsCarried'), targetsAssigned: gn(w, 'TargetsAssigned'),
+    targetsDestroyed: gn(w, 'TargetsDestroyed'),
+  };
+}
+
+function parseMissile(m, off) {
+  return off ? {
+    name: g(m, 'MissileName'), key: g(m, 'MissileKey'),
+    carried: gn(m, 'TotalCarried'), expended: gn(m, 'TotalExpended'),
+    damagePotential: gn(m, 'IndividualDamagePotential'), totalDamage: gn(m, 'TotalDamageDone'),
+    hits: gn(m, 'Hits'), misses: gn(m, 'Misses'), softkills: gn(m, 'Softkills'), hardkills: gn(m, 'Hardkills'),
+  } : {
+    name: g(m, 'MissileName'), key: g(m, 'MissileKey'),
+    carried: gn(m, 'TotalCarried'), expended: gn(m, 'TotalExpended'),
+    interceptions: gn(m, 'TotalInterceptions'), successes: gn(m, 'TotalSuccesses'),
+  };
+}
+
+function parseShip(ship, team, player) {
+  const hullKey = g(ship, 'HullKey');
+  return {
+    name: g(ship, 'ShipName'), hullString: g(ship, 'HullString'),
+    hullKey, hullName: hullKey.replace('Stock/', ''), team, player,
+    eliminated: g(ship, 'Eliminated'),
+    survived: g(ship, 'Eliminated') === 'NotEliminated',
+    wasDefanged: g(ship, 'WasDefanged') === 'true',
+    originalCrew: gn(ship, 'OriginalCrew'), finalCrew: gn(ship, 'FinalCrew'),
+    damageReceived: gn(ship, 'TotalDamageReceived'), damageRepaired: gn(ship, 'TotalDamageRepaired'),
+    damageDealt: gn(ship, 'TotalDamageDealt'), condition: gn(ship, 'Condition'),
+    timeInContact: gn(ship, 'TotalTimeInContact'), pointCost: gn(ship, 'OriginalPointCost'),
+    distanceTravelled: gn(ship, 'TotalDistanceTravelled'), ammoExpended: gn(ship, 'AmmoPercentageExpended'),
+    antiShipEfficiency: gn(ship, 'AntiShip > Efficiency'), antiShipRating: g(ship, 'AntiShip > Rating'),
+    strikeEfficiency: gn(ship, 'Strike > Efficiency'), strikeRating: g(ship, 'Strike > Rating'),
+    sensorsEfficiency: gn(ship, 'Sensors > Efficiency'), sensorsRating: g(ship, 'Sensors > Rating'),
+    defensesEfficiency: gn(ship, 'Defenses > Efficiency'), defensesRating: g(ship, 'Defenses > Rating'),
+    missilesThreateningShip: gn(ship, 'Defenses > TotalMissilesThreateningShip'),
+    engineeringEfficiency: gn(ship, 'Engineering > Efficiency'), engineeringRating: g(ship, 'Engineering > Rating'),
+    antiShipWeapons: [...ship.querySelectorAll('AntiShip > Weapons > WeaponReport')].map(parseWeapon),
+    missiles: [...ship.querySelectorAll('Strike > Missiles > OffensiveMissileReport')].map(m => parseMissile(m, true)),
+    defWeapons: [...ship.querySelectorAll('Defenses > WeaponReports > DefensiveWeaponReport > Weapon')].map(parseWeapon),
+    defMissiles: [...ship.querySelectorAll('Defenses > MissileReports > DefensiveMissileReport')].map(m => parseMissile(m, false)),
+    decoys: [...ship.querySelectorAll('Defenses > DecoyReports > DecoyReport')].map(d => ({
+      name: g(d, 'MissileName'), carried: gn(d, 'TotalCarried'), expended: gn(d, 'TotalExpended'), seductions: gn(d, 'TotalSeductions'),
+    })),
+    ewWeapons: [...ship.querySelectorAll('Sensors > EWWeapons > WeaponReport')].map(parseWeapon),
+    engagementHistory: [...ship.querySelectorAll('EngagementHistory > EnemyEngagement')].map(e => ({
+      name: g(e, 'Name').replace(/<[^>]*>/g, ''), status: g(e, 'EndingStatus'),
+    })),
+  };
+}
+
+function parseReport(xml, filename) {
+  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  const root = doc.documentElement;
+  const ships = [];
+  for (const teamEl of root.querySelectorAll('Teams > TeamReportOfShipBattleReportCraftBattleReport')) {
+    const teamID = g(teamEl, 'TeamID');
+    for (const playerEl of teamEl.querySelectorAll('Players > AARPlayerReportOfShipBattleReportCraftBattleReport')) {
+      const playerName = g(playerEl, 'PlayerName');
+      for (const shipEl of playerEl.querySelectorAll('Ships > ShipBattleReport')) {
+        ships.push(parseShip(shipEl, teamID, playerName));
+      }
+    }
+  }
+  return {
+    filename, date: filename.replace(/Skirmish Report - [SM]P - /, '').replace('.xml', ''),
+    mode: filename.includes(' - SP - ') ? 'SP' : 'MP',
+    winningTeam: g(root, 'WinningTeam'),
+    localPlayerWon: g(root, 'LocalPlayerWon') === 'true',
+    duration: gn(root, 'GameDuration'),
+    ships,
+  };
+}
+
+let allReports = [], allShips = [];
+
+
+const COLORS = ['#00d4ff','#ff6b35','#39ff14','#ffb800','#ff3131','#9b59b6','#1abc9c','#e74c3c','#3498db','#f39c12','#2ecc71','#e91e63','#00bcd4','#ff9800','#8bc34a'];
+
+function heatColor(v, mn, mx) {
+  if (mx === mn) return 'rgba(100,100,100,0.3)';
+  const t = (v - mn) / (mx - mn);
+  return `rgba(${Math.round(255*t)},${Math.round(255*(1-t))},0,${0.3 + t*0.5})`;
+}
+
+function ratingColor(r) {
+  return ({ Excellent:'#39ff14', Good:'#00d4ff', Fair:'#ffb800', Poor:'#ff6b35', Terrible:'#ff3131', NotApplicable:'#4a5a6a' })[r] || '#4a5a6a';
+}
+
+function getHullStats() {
+  const h = {};
+  for (const s of allShips) {
+    if (!h[s.hullName]) h[s.hullName] = { appearances:0, survived:0, eliminated:0, defanged:0, totalDmgDealt:0, totalDmgReceived:0, totalCondition:0, crewLost:0, teamACount:0 };
+    const x = h[s.hullName];
+    x.appearances++;
+    if (s.survived) x.survived++; else x.eliminated++;
+    if (s.wasDefanged) x.defanged++;
+    x.totalDmgDealt += s.damageDealt;
+    x.totalDmgReceived += s.damageReceived;
+    x.totalCondition += s.condition;
+    x.crewLost += Math.max(0, s.originalCrew - s.finalCrew);
+    if (s.team === 'TeamA') x.teamACount++;
+  }
+  return h;
+}
+
+function getWpnAgg(cat) {
+  const w = {};
+  for (const s of allShips) {
+    const arr = cat === 'antiship' ? s.antiShipWeapons : cat === 'defense' ? s.defWeapons : [];
+    for (const wp of arr) {
+      if (!wp.name) continue;
+      if (!w[wp.name]) w[wp.name] = { totalDamage:0, shotsFired:0, hitCount:0, appearances:0, targetsDestroyed:0 };
+      w[wp.name].totalDamage += wp.totalDamage; w[wp.name].shotsFired += wp.shotsFired;
+      w[wp.name].hitCount += wp.hitCount; w[wp.name].appearances++;
+      w[wp.name].targetsDestroyed += wp.targetsDestroyed;
+    }
+    if (cat === 'missile') {
+      for (const m of s.missiles) {
+        if (!m.name) continue;
+        if (!w[m.name]) w[m.name] = { totalDamage:0, expended:0, hits:0, hardkills:0, appearances:0 };
+        w[m.name].totalDamage += m.totalDamage; w[m.name].expended += m.expended;
+        w[m.name].hits += m.hits; w[m.name].hardkills += m.hardkills; w[m.name].appearances++;
+      }
+    }
+  }
+  return w;
+}
+
+function darkOpts() {
+  return { responsive:true, maintainAspectRatio:false, plugins:{ legend:{ labels:{ color:'#7a9ab8', font:{size:10}, boxWidth:12 } } }, animation:{duration:400} };
+}
+function dAxis() { return { grid:{color:'rgba(30,48,80,0.8)'}, ticks:{color:'#7a9ab8', font:{size:10}} }; }
+function dAxisSm() { return { grid:{color:'rgba(30,48,80,0.8)'}, ticks:{color:'#7a9ab8', font:{size:9}, maxRotation:30} }; }
+
+function renderKPIs() {
+  const total = allReports.length;
+  const aWins = allReports.filter(r => r.winningTeam === 'TeamA').length;
+  const elim = allShips.filter(s => !s.survived).length;
+  const surv = ((allShips.length - elim) / allShips.length * 100).toFixed(1);
+  const totalDmg = allShips.reduce((a,s) => a + s.damageDealt, 0);
+  const avgDur = total ? (allReports.reduce((a,r)=>a+r.duration,0)/total/60).toFixed(1) : 0;
+  document.getElementById('kpi-row').innerHTML = `
+    <div class="card"><div class="stat-val">${total}</div><div class="stat-label">Total Battles</div><div class="stat-sub">SP: ${allReports.filter(r=>r.mode==='SP').length} · MP: ${allReports.filter(r=>r.mode==='MP').length}</div></div>
+    <div class="card"><div class="stat-val">${aWins}/${total}</div><div class="stat-label">Team A Wins</div><div class="stat-sub">${total>0?(aWins/total*100).toFixed(0):0}% win rate</div></div>
+    <div class="card"><div class="stat-val" style="color:var(--accent3)">${surv}%</div><div class="stat-label">Ship Survival Rate</div><div class="stat-sub">${allShips.length-elim} survived / ${allShips.length} total</div></div>
+    <div class="card"><div class="stat-val">${(totalDmg/1000).toFixed(1)}K</div><div class="stat-label">Total Damage Dealt</div><div class="stat-sub">Avg battle: ${avgDur} min</div></div>
+  `;
+}
+
+function renderDashboardCharts() {
+  const hulls = getHullStats();
+  const hullNames = Object.keys(hulls).sort((a,b)=>hulls[b].appearances-hulls[a].appearances).slice(0,10);
+
+  new Chart(document.getElementById('chart-winrate'), {
+    type:'bar', data:{
+      labels: hullNames,
+      datasets:[
+        { label:'Team A', data:hullNames.map(h=>hulls[h].teamACount), backgroundColor:'rgba(58,144,232,0.7)' },
+        { label:'Team B', data:hullNames.map(h=>hulls[h].appearances-hulls[h].teamACount), backgroundColor:'rgba(232,96,64,0.7)' }
+      ]
+    },
+    options:{ ...darkOpts(), scales:{ x:{stacked:true,...dAxisSm()}, y:{stacked:true,...dAxis()} } }
+  });
+
+  new Chart(document.getElementById('chart-survival'), {
+    type:'bar', data:{
+      labels: hullNames,
+      datasets:[
+        { label:'Survived %', data:hullNames.map(h=>(hulls[h].survived/hulls[h].appearances*100).toFixed(1)), backgroundColor:'rgba(57,255,20,0.6)' },
+        { label:'Eliminated %', data:hullNames.map(h=>(hulls[h].eliminated/hulls[h].appearances*100).toFixed(1)), backgroundColor:'rgba(255,49,49,0.6)' }
+      ]
+    },
+    options:{ ...darkOpts(), scales:{ x:{stacked:true,...dAxisSm()}, y:{stacked:true,...dAxis(),max:100} } }
+  });
+
+  new Chart(document.getElementById('chart-dmg-hull'), {
+    type:'bar', data:{
+      labels: hullNames,
+      datasets:[
+        { label:'Avg Dmg Dealt', data:hullNames.map(h=>(hulls[h].totalDmgDealt/hulls[h].appearances).toFixed(0)), backgroundColor:'rgba(0,212,255,0.6)' },
+        { label:'Avg Dmg Received', data:hullNames.map(h=>(hulls[h].totalDmgReceived/hulls[h].appearances).toFixed(0)), backgroundColor:'rgba(255,107,53,0.6)' }
+      ]
+    },
+    options:{ ...darkOpts(), scales:{ x:{...dAxisSm()}, y:{...dAxis()} } }
+  });
+
+  const wpnDmg = getWpnAgg('antiship');
+  const topW = Object.entries(wpnDmg).sort((a,b)=>b[1].totalDamage-a[1].totalDamage).slice(0,12);
+  new Chart(document.getElementById('chart-wpn-dmg'), {
+    type:'bar', data:{
+      labels: topW.map(([k])=>k.length>28?k.slice(0,28)+'…':k),
+      datasets:[{ label:'Total Damage', data:topW.map(([,v])=>v.totalDamage.toFixed(0)), backgroundColor:topW.map((_,i)=>COLORS[i%COLORS.length]+'aa'), borderColor:topW.map((_,i)=>COLORS[i%COLORS.length]), borderWidth:1 }]
+    },
+    options:{ ...darkOpts(), indexAxis:'y', scales:{ x:{...dAxis()}, y:{...dAxis(),ticks:{color:'#7a9ab8',font:{size:9}}} } }
+  });
+
+  const sb=[0,0,0,0,0], eb=[0,0,0,0,0];
+  for (const s of allShips) {
+    sb[Math.min(4,Math.floor(s.sensorsEfficiency*5))]++;
+    eb[Math.min(4,Math.floor(s.engineeringEfficiency*5))]++;
+  }
+  const bucketLabels=['0-20%','20-40%','40-60%','60-80%','80-100%'];
+  new Chart(document.getElementById('chart-sensor-eff'), {
+    type:'bar', data:{ labels:bucketLabels, datasets:[{label:'Ships',data:sb,backgroundColor:COLORS.slice(0,5).map(c=>c+'99')}] },
+    options:{ ...darkOpts(), plugins:{legend:{display:false}}, scales:{x:{...dAxisSm()},y:{...dAxis()}} }
+  });
+  new Chart(document.getElementById('chart-eng-eff'), {
+    type:'bar', data:{ labels:bucketLabels, datasets:[{label:'Ships',data:eb,backgroundColor:COLORS.slice(5,10).map(c=>c+'99')}] },
+    options:{ ...darkOpts(), plugins:{legend:{display:false}}, scales:{x:{...dAxisSm()},y:{...dAxis()}} }
+  });
+
+  const sv=allShips.filter(s=>s.survived&&!s.wasDefanged).length;
+  const el=allShips.filter(s=>!s.survived).length;
+  const df=allShips.filter(s=>s.survived&&s.wasDefanged).length;
+  new Chart(document.getElementById('chart-elim'), {
+    type:'doughnut', data:{
+      labels:['Survived','Eliminated','Defanged'],
+      datasets:[{data:[sv,el,df],backgroundColor:['rgba(57,255,20,0.7)','rgba(255,49,49,0.7)','rgba(255,184,0,0.7)'],borderWidth:0}]
+    },
+    options:{ ...darkOpts(), cutout:'60%' }
+  });
+}
+
+function renderReports(filter={}) {
+  let reports = allReports;
+  if (filter.mode) reports = reports.filter(r=>r.mode===filter.mode);
+  if (filter.winner) reports = reports.filter(r=>r.winningTeam===filter.winner);
+
+  document.getElementById('reports-list').innerHTML = reports.map((r,idx) => {
+    const dur = (r.duration/60).toFixed(1);
+    const modeBadge = `<span class="badge badge-${r.mode.toLowerCase()}">${r.mode}</span>`;
+    const winBadge = `<span class="badge badge-win">${r.winningTeam} WINS</span>`;
+    const teamAShips = r.ships.filter(s=>s.team==='TeamA');
+    const teamBShips = r.ships.filter(s=>s.team==='TeamB');
+
+    const shipRow = s => {
+      const cond=(s.condition*100).toFixed(0);
+      const cc=s.condition>0.7?'#39ff14':s.condition>0.4?'#ffb800':'#ff3131';
+      const sb=!s.survived?'<span class="badge badge-dead">ELIM</span>':s.wasDefanged?'<span class="badge badge-defanged">DFNG</span>':'<span class="badge badge-ok">OK</span>';
+      const wpns=s.antiShipWeapons.filter(w=>w.shotsFired>0).map(w=>`${w.name.replace(/ - .*/,'')} ${w.hitCount}/${w.shotsFired}`).join(', ');
+      const miss=s.missiles.filter(m=>m.expended>0).map(m=>`${m.name} ×${m.expended}(${m.hits}H/${m.hardkills}K)`).join(', ');
+      return `<tr>
+        <td><strong class="${s.team==='TeamA'?'team-a':'team-b'}">${s.name}</strong><br><span class="text-muted" style="font-size:10px">${s.hullName} · ${s.hullString}</span></td>
+        <td>${sb}</td>
+        <td><div class="hbar"><div class="hbar-fill" style="width:${cond}%;background:${cc}"></div></div> <span style="color:${cc};font-size:11px">${cond}%</span></td>
+        <td>${s.damageDealt>0?`<span class="text-accent">${s.damageDealt.toFixed(0)}</span>`:'<span class="text-muted">0</span>'} / ${s.damageReceived>0?`<span class="text-danger">${s.damageReceived.toFixed(0)}</span>`:'<span class="text-muted">0</span>'}</td>
+        <td class="text-muted" style="font-size:10px">${wpns||'—'}</td>
+        <td class="text-muted" style="font-size:10px">${miss||'—'}</td>
+        <td><span style="color:${ratingColor(s.sensorsRating)};font-size:10px">${s.sensorsRating}</span></td>
+        <td><span style="color:${ratingColor(s.engineeringRating)};font-size:10px">${s.engineeringRating}</span></td>
+      </tr>`;
+    };
+
+    const allShipRows = [...teamAShips, ...teamBShips].map(shipRow).join('');
+    const tbl = `<table><thead><tr><th>Ship / Hull</th><th>Status</th><th>Condition</th><th>Dmg ±</th><th>Weapons (H/S)</th><th>Missiles (H/K)</th><th>Sensors</th><th>Engineering</th></tr></thead><tbody>${allShipRows}</tbody></table>`;
+
+    return `<div class="report-item">
+      <div class="report-header" onclick="toggleRep(${idx})">
+        <span class="rdate">📅 ${r.date}</span>
+        ${modeBadge}
+        <span class="text-muted" style="font-size:11px">⏱ ${dur} min · ${r.ships.length} ships</span>
+        <span class="rwinner">${winBadge}</span>
+        <span class="toggle">▶</span>
+      </div>
+      <div class="report-body" id="rbody-${idx}">
+        <div class="tbl-wrap">${tbl}</div>
+      </div>
+    </div>`;
+  }).join('') || '<div class="no-data">No reports match filter.</div>';
+}
+
+function toggleRep(idx) {
+  document.getElementById('rbody-'+idx)?.classList.toggle('open');
+  document.querySelectorAll('.report-header')[idx]?.classList.toggle('open');
+}
+
+function renderShipsTab(filter={}) {
+  let ships = allShips;
+  if (filter.hull) ships = ships.filter(s=>s.hullName===filter.hull);
+  if (filter.status==='survived') ships = ships.filter(s=>s.survived);
+  if (filter.status==='eliminated') ships = ships.filter(s=>!s.survived);
+  if (filter.status==='defanged') ships = ships.filter(s=>s.wasDefanged);
+
+  const wrap = document.getElementById('ships-table-wrap');
+  if (!ships.length) { wrap.innerHTML='<div class="no-data">No ships.</div>'; return; }
+
+  wrap.innerHTML = `<table id="ships-tbl">
+    <thead><tr>
+      <th>Ship</th><th>Hull</th><th>Team</th><th>Status</th>
+      <th class="sort-desc">Condition</th><th>Dmg Dealt</th><th>Dmg Recv</th>
+      <th>Crew Loss</th><th>Points</th><th>Sensors</th><th>Engineering</th><th>Weapons</th>
+    </tr></thead>
+    <tbody>${ships.map(s => {
+      const cond=(s.condition*100).toFixed(0);
+      const cc=s.condition>0.7?'#39ff14':s.condition>0.4?'#ffb800':'#ff3131';
+      const sb=!s.survived?'<span class="badge badge-dead">ELIMINATED</span>':s.wasDefanged?'<span class="badge badge-defanged">DEFANGED</span>':'<span class="badge badge-ok">SURVIVED</span>';
+      const wpns=[...s.antiShipWeapons.filter(w=>w.shotsFired>0).map(w=>w.name),...s.missiles.filter(m=>m.expended>0).map(m=>m.name)];
+      const crewLoss=Math.max(0,s.originalCrew-s.finalCrew);
+      return `<tr>
+        <td><strong>${s.name}</strong><br><span class="text-muted" style="font-size:10px">${s.reportDate}</span></td>
+        <td class="text-accent">${s.hullName}<br><span class="text-muted">${s.hullString}</span></td>
+        <td class="${s.team==='TeamA'?'team-a':'team-b'}">${s.team}<br><span class="text-muted">${s.player}</span></td>
+        <td>${sb}</td>
+        <td><div class="hbar"><div class="hbar-fill" style="width:${cond}%;background:${cc}"></div></div><span style="color:${cc};font-size:11px;margin-left:4px">${cond}%</span></td>
+        <td class="${s.damageDealt>0?'text-accent':''}">${s.damageDealt.toFixed(0)}</td>
+        <td class="${s.damageReceived>0?'text-danger':''}">${s.damageReceived.toFixed(0)}</td>
+        <td class="${crewLoss>0?'text-warn':''}">${crewLoss}/${s.originalCrew}</td>
+        <td class="text-muted">${s.pointCost}</td>
+        <td><span style="color:${ratingColor(s.sensorsRating)};font-size:10px">${s.sensorsRating}<br>${(s.sensorsEfficiency*100).toFixed(0)}%</span></td>
+        <td><span style="color:${ratingColor(s.engineeringRating)};font-size:10px">${s.engineeringRating}<br>${(s.engineeringEfficiency*100).toFixed(0)}%</span></td>
+        <td class="text-muted" style="font-size:10px">${wpns.slice(0,2).join('<br>')||'—'}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table>`;
+  setupSort('ships-tbl');
+
+  const hulls = getHullStats();
+  const hn = Object.keys(hulls).sort((a,b)=>hulls[b].appearances-hulls[a].appearances);
+  if (window._sc1) window._sc1.destroy();
+  if (window._sc2) window._sc2.destroy();
+  window._sc1 = new Chart(document.getElementById('chart-hull-condition'), {
+    type:'bar', data:{
+      labels:hn,
+      datasets:[{label:'Avg Condition %',data:hn.map(h=>(hulls[h].totalCondition/hulls[h].appearances*100).toFixed(1)),
+        backgroundColor:hn.map(h=>{const v=hulls[h].totalCondition/hulls[h].appearances;return v>0.7?'rgba(57,255,20,0.6)':v>0.4?'rgba(255,184,0,0.6)':'rgba(255,49,49,0.6)';})}]
+    },
+    options:{...darkOpts(),plugins:{legend:{display:false}},scales:{x:{...dAxisSm()},y:{...dAxis(),max:100}}}
+  });
+  window._sc2 = new Chart(document.getElementById('chart-crew-loss'), {
+    type:'bar', data:{labels:hn,datasets:[{label:'Total Crew Lost',data:hn.map(h=>hulls[h].crewLost),backgroundColor:'rgba(255,107,53,0.6)'}]},
+    options:{...darkOpts(),plugins:{legend:{display:false}},scales:{x:{...dAxisSm()},y:{...dAxis()}}}
+  });
+}
+
+function renderWeaponsTab(cat='') {
+  const as=getWpnAgg('antiship'), ms=getWpnAgg('missile'), de=getWpnAgg('defense');
+  let rows=[];
+  if(!cat||cat==='antiship') for(const[name,w] of Object.entries(as)){
+    const acc=w.shotsFired>0?(w.hitCount/w.shotsFired*100).toFixed(1):'—';
+    rows.push({cat:'Anti-Ship',name,...w,acc,dpsh:w.hitCount>0?(w.totalDamage/w.hitCount).toFixed(1):'—'});
+  }
+  if(!cat||cat==='missile') for(const[name,w] of Object.entries(ms)){
+    const acc=w.expended>0?(w.hits/w.expended*100).toFixed(1):'—';
+    rows.push({cat:'Missile',name,shotsFired:w.expended,hitCount:w.hits,totalDamage:w.totalDamage,acc,targetsDestroyed:w.hardkills,appearances:w.appearances,dpsh:w.hits>0?(w.totalDamage/w.hits).toFixed(1):'—'});
+  }
+  if(!cat||cat==='defense') for(const[name,w] of Object.entries(de)){
+    const acc=w.shotsFired>0?(w.hitCount/w.shotsFired*100).toFixed(1):'—';
+    rows.push({cat:'Defensive',name,...w,acc,dpsh:w.hitCount>0?(w.totalDamage/w.hitCount).toFixed(1):'—'});
+  }
+  rows.sort((a,b)=>b.totalDamage-a.totalDamage);
+
+  document.getElementById('weapons-table-wrap').innerHTML = `<table id="wpn-tbl">
+    <thead><tr>
+      <th>Cat</th><th>Weapon</th><th>Uses</th><th>Shots/Exp</th>
+      <th>Hits</th><th>Hit Rate</th><th class="sort-desc">Total Dmg</th><th>Dmg/Hit</th><th>Kills</th>
+    </tr></thead>
+    <tbody>${rows.map(r=>{
+      const accN=parseFloat(r.acc);
+      const ac=isNaN(accN)?'#4a5a6a':accN>60?'#39ff14':accN>30?'#ffb800':'#ff3131';
+      const catC=r.cat==='Anti-Ship'?'#00d4ff':r.cat==='Missile'?'#ff6b35':'#39ff14';
+      return `<tr>
+        <td><span style="color:${catC};font-size:10px">${r.cat}</span></td>
+        <td>${r.name}</td><td class="text-muted">${r.appearances||0}</td>
+        <td>${r.shotsFired||0}</td><td>${r.hitCount||0}</td>
+        <td><span style="color:${ac}">${r.acc}%</span></td>
+        <td class="text-accent">${(r.totalDamage||0).toFixed(0)}</td>
+        <td class="text-muted">${r.dpsh||'—'}</td>
+        <td class="${(r.targetsDestroyed||0)>0?'text-ok':''}">${r.targetsDestroyed||0}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table>`;
+  setupSort('wpn-tbl');
+
+  const topAS=Object.entries(as).sort((a,b)=>b[1].totalDamage-a[1].totalDamage).slice(0,10);
+  if(window._wc1) window._wc1.destroy();
+  if(window._wc2) window._wc2.destroy();
+  window._wc1 = new Chart(document.getElementById('chart-wpn-acc'), {
+    type:'bar', data:{
+      labels:topAS.map(([k])=>k.length>24?k.slice(0,24)+'…':k),
+      datasets:[{label:'Hit Rate %',data:topAS.map(([,v])=>v.shotsFired>0?(v.hitCount/v.shotsFired*100).toFixed(1):0),
+        backgroundColor:topAS.map(([,v])=>{const r=v.shotsFired>0?v.hitCount/v.shotsFired:0;return r>0.6?'rgba(57,255,20,0.6)':r>0.3?'rgba(255,184,0,0.6)':'rgba(255,49,49,0.6)';})}]
+    },
+    options:{...darkOpts(),plugins:{legend:{display:false}},scales:{x:{...dAxisSm()},y:{...dAxis(),max:100}}}
+  });
+  window._wc2 = new Chart(document.getElementById('chart-wpn-total-dmg'), {
+    type:'bar', data:{
+      labels:topAS.map(([k])=>k.length>24?k.slice(0,24)+'…':k),
+      datasets:[{label:'Total Damage',data:topAS.map(([,v])=>v.totalDamage.toFixed(0)),
+        backgroundColor:COLORS.slice(0,10).map(c=>c+'aa'),borderColor:COLORS.slice(0,10),borderWidth:1}]
+    },
+    options:{...darkOpts(),plugins:{legend:{display:false}},scales:{x:{...dAxisSm()},y:{...dAxis()}}}
+  });
+}
+
+function renderCrossTab() {
+  // Anti-ship heatmap
+  const hwDmg={}, hwShots={}, hwHits={};
+  const allWNames=new Set(), allHNames=new Set();
+  for(const s of allShips){
+    allHNames.add(s.hullName);
+    for(const w of s.antiShipWeapons){
+      if(!w.name||w.shotsFired===0) continue;
+      allWNames.add(w.name);
+      const k=s.hullName+'|'+w.name;
+      hwDmg[k]=(hwDmg[k]||0)+w.totalDamage;
+      hwShots[k]=(hwShots[k]||0)+w.shotsFired;
+      hwHits[k]=(hwHits[k]||0)+w.hitCount;
+    }
+  }
+  const hulls=[...allHNames].sort();
+  const wpns=[...allWNames].sort().filter(w=>hulls.some(h=>hwDmg[h+'|'+w]));
+  const vals=Object.values(hwDmg);
+  const mn=Math.min(...vals), mx=Math.max(...vals);
+
+  const asHTML=`<table class="heatmap-table">
+    <thead><tr><th class="row-head">Hull \\ Weapon</th>${wpns.map(w=>`<th title="${w}">${w.replace(/ - .*/,'').slice(0,14)}</th>`).join('')}</tr></thead>
+    <tbody>${hulls.map(h=>`<tr><td class="row-head">${h}</td>${wpns.map(w=>{
+      const k=h+'|'+w, dmg=hwDmg[k]||0, shots=hwShots[k]||0, hits=hwHits[k]||0;
+      if(!dmg&&!shots) return `<td class="text-muted">—</td>`;
+      const acc=shots>0?(hits/shots*100).toFixed(0)+'%':'—';
+      return `<td style="background:${heatColor(dmg,mn,mx)}" title="${w}: ${dmg.toFixed(0)} dmg, ${hits}/${shots} hits">${dmg.toFixed(0)}<br><span style="font-size:9px;color:#bbb">${acc}</span></td>`;
+    }).join('')}</tr>`).join('')}</tbody>
+  </table>`;
+  document.getElementById('cross-antiship').innerHTML = asHTML;
+
+  // Missile heatmap
+  const hmExp={}, hmHits={}, hmKills={};
+  const allMNames=new Set();
+  for(const s of allShips){
+    for(const m of s.missiles){
+      if(!m.name||m.expended===0) continue;
+      allMNames.add(m.name);
+      const k=s.hullName+'|'+m.name;
+      hmExp[k]=(hmExp[k]||0)+m.expended;
+      hmHits[k]=(hmHits[k]||0)+m.hits;
+      hmKills[k]=(hmKills[k]||0)+m.hardkills;
+    }
+  }
+  const miss=[...allMNames].sort().filter(m=>hulls.some(h=>hmExp[h+'|'+m]));
+  if(!miss.length){
+    document.getElementById('cross-missiles').innerHTML='<div class="no-data">No missile data with usage.</div>';
+  } else {
+    const mv=Object.values(hmExp), mmn=Math.min(...mv), mmx=Math.max(...mv);
+    document.getElementById('cross-missiles').innerHTML=`<table class="heatmap-table">
+      <thead><tr><th class="row-head">Hull \\ Missile</th>${miss.map(m=>`<th title="${m}">${m.slice(0,16)}</th>`).join('')}</tr></thead>
+      <tbody>${hulls.map(h=>`<tr><td class="row-head">${h}</td>${miss.map(m=>{
+        const k=h+'|'+m, exp=hmExp[k]||0, hts=hmHits[k]||0, kills=hmKills[k]||0;
+        if(!exp) return `<td class="text-muted">—</td>`;
+        return `<td style="background:${heatColor(exp,mmn,mmx)}" title="${m}: ×${exp} exp, ${hts} hits, ${kills} kills">×${exp}<br><span style="font-size:9px;color:#bbb">${kills}💀</span></td>`;
+      }).join('')}</tr>`).join('')}</tbody>
+    </table>`;
+  }
+
+  // Survivability table
+  const hs=getHullStats();
+  document.getElementById('cross-survival').innerHTML=`<table>
+    <thead><tr><th>Hull Type</th><th>Appearances</th><th>Survived</th><th>Eliminated</th><th>Survival Rate</th><th>Avg Condition</th><th>Avg Dmg Dealt</th><th>Avg Dmg Recv</th><th>Defanged</th></tr></thead>
+    <tbody>${Object.entries(hs).sort((a,b)=>b[1].appearances-a[1].appearances).map(([name,h])=>{
+      const sr=(h.survived/h.appearances*100).toFixed(1);
+      const sc=parseFloat(sr)>70?'#39ff14':parseFloat(sr)>40?'#ffb800':'#ff3131';
+      return `<tr>
+        <td class="text-accent"><strong>${name}</strong></td>
+        <td class="text-center">${h.appearances}</td>
+        <td class="text-ok text-center">${h.survived}</td>
+        <td class="text-danger text-center">${h.eliminated}</td>
+        <td><div class="hbar"><div class="hbar-fill" style="width:${sr}%;background:${sc}"></div></div> <span style="color:${sc}">${sr}%</span></td>
+        <td>${(h.totalCondition/h.appearances*100).toFixed(1)}%</td>
+        <td class="${h.totalDmgDealt>0?'text-accent':''}">${(h.totalDmgDealt/h.appearances).toFixed(0)}</td>
+        <td class="${h.totalDmgReceived>0?'text-danger':''}">${(h.totalDmgReceived/h.appearances).toFixed(0)}</td>
+        <td class="text-warn text-center">${h.defanged}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table>`;
+}
+
+function setupSort(id) {
+  const tbl=document.getElementById(id);
+  if(!tbl) return;
+  const ths=[...tbl.querySelectorAll('th')];
+  let col=ths.findIndex(t=>t.classList.contains('sort-desc')||t.classList.contains('sort-asc'));
+  let dir=ths[col]?.classList.contains('sort-asc')?1:-1;
+  ths.forEach((th,i)=>th.addEventListener('click',()=>{
+    if(col===i) dir*=-1; else{col=i;dir=-1;}
+    ths.forEach(t=>t.classList.remove('sort-asc','sort-desc'));
+    th.classList.add(dir===1?'sort-asc':'sort-desc');
+    const tb=tbl.querySelector('tbody');
+    [...tb.querySelectorAll('tr')].sort((a,b)=>{
+      const at=a.cells[i]?.textContent.trim()||'', bt=b.cells[i]?.textContent.trim()||'';
+      const an=parseFloat(at.replace(/[^0-9.-]/g,'')), bn=parseFloat(bt.replace(/[^0-9.-]/g,''));
+      return(!isNaN(an)&&!isNaN(bn))?(an-bn)*dir:at.localeCompare(bt)*dir;
+    }).forEach(r=>tb.appendChild(r));
+  }));
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+name)?.classList.add('active');
+  document.querySelector(`[data-tab="${name}"]`)?.classList.add('active');
+  if(name==='reports') renderReports({mode:document.getElementById('filter-mode').value,winner:document.getElementById('filter-winner').value});
+  if(name==='ships') renderShipsTab({hull:document.getElementById('filter-hull').value,status:document.getElementById('filter-status').value});
+  if(name==='weapons') renderWeaponsTab(document.getElementById('filter-wpn-cat').value);
+  if(name==='cross') renderCrossTab();
+}
+
+function init() {
+  // Wire nav tabs
+  document.querySelectorAll('nav button').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+  document.getElementById('filter-mode').addEventListener('change', () => renderReports({mode:document.getElementById('filter-mode').value, winner:document.getElementById('filter-winner').value}));
+  document.getElementById('filter-winner').addEventListener('change', () => renderReports({mode:document.getElementById('filter-mode').value, winner:document.getElementById('filter-winner').value}));
+  document.getElementById('filter-hull').addEventListener('change', () => renderShipsTab({hull:document.getElementById('filter-hull').value, status:document.getElementById('filter-status').value}));
+  document.getElementById('filter-status').addEventListener('change', () => renderShipsTab({hull:document.getElementById('filter-hull').value, status:document.getElementById('filter-status').value}));
+  document.getElementById('filter-wpn-cat').addEventListener('change', () => renderWeaponsTab(document.getElementById('filter-wpn-cat').value));
+}
+
+init();
+</script>
+</body>
+</html>
